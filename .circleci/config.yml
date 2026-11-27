@@ -1,0 +1,106 @@
+version: 2.1
+
+# Newfront's build of SpiceDB. Pushing a tag like v1.57.1-newfront.1 tests the
+# patches this fork carries, then pushes newfront/spicedb:<tag> to the
+# management account's ECR. From there ECR replication copies it to
+# eu-central-1 for Stage EU, and Octopus's Promote ECR Images step copies it to
+# production. See NEWFRONT.md.
+#
+# Upstream's GitHub Actions workflows stay disabled in this fork: they run on
+# AuthZed's Depot runners and publish to AuthZed's registries.
+
+orbs:
+  core: newfront/core@1.0.4
+
+executors:
+  go:
+    docker:
+      # Keep in step with the go directive in go.mod.
+      - image: cimg/go:1.26.9
+        auth:
+          username: $DOCKERHUB_USERNAME
+          password: $DOCKERHUB_PASSWORD
+    environment:
+      AWS_REGION: us-west-2
+  # The replica tests start a Postgres primary and standby with dockertest,
+  # which needs a local Docker daemon.
+  docker-host:
+    machine:
+      image: ubuntu-2404:current
+    environment:
+      GOTOOLCHAIN: go1.26.9
+
+jobs:
+  test:
+    executor: docker-host
+    resource_class: large
+    steps:
+      - checkout
+      - run:
+          name: Build
+          command: go build -o /tmp/spicedb ./cmd/spicedb
+      - run:
+          name: Vet
+          command: go vet -tags datastore,postgres ./internal/datastore/postgres/
+      - run:
+          name: Unit tests
+          command: go test ./internal/datastore/postgres/ ./internal/datastore/proxy/ -count=1
+      - run:
+          name: Read replica tests (Postgres 14 and 18)
+          no_output_timeout: 30m
+          command: |
+            for version in 14 18; do
+              POSTGRES_TEST_VERSION="${version}" go test -tags datastore,postgres ./internal/datastore/postgres/ \
+                -run 'TestStrictReadGuard|TestReplicaLag|TestReplicaServes|TestPostgresDatastore/postgres-/TestStrictReadMode' \
+                -count=1 -timeout 25m
+            done
+
+  publish-image:
+    executor: go
+    resource_class: large
+    steps:
+      - checkout
+      - setup_remote_docker
+      - core/aws-cli-setup:
+          aws-access-key-id: AWS_ACCESS_KEY_ID_MGMT
+          aws-secret-access-key: AWS_SECRET_ACCESS_KEY_MGMT
+          aws-region: AWS_REGION
+      - run:
+          name: Refuse to overwrite a published version
+          command: |
+            if aws ecr describe-images --repository-name newfront/spicedb \
+              --image-ids imageTag="${CIRCLE_TAG}" >/dev/null 2>&1; then
+              echo "newfront/spicedb:${CIRCLE_TAG} already exists. Tag a new version instead."
+              exit 1
+            fi
+      - run:
+          name: Log in to ECR
+          command: |
+            set -eo pipefail
+            aws ecr get-login-password --region "${AWS_REGION}" \
+              | docker login --username AWS --password-stdin "${AWS_ACCOUNT_ID_MGMT}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+      - run:
+          name: Build and push newfront/spicedb
+          command: |
+            docker buildx create --use
+            newfront/build-image.sh "${CIRCLE_TAG}" \
+              "${AWS_ACCOUNT_ID_MGMT}.dkr.ecr.${AWS_REGION}.amazonaws.com/newfront/spicedb"
+
+workflows:
+  newfront:
+    jobs:
+      - test:
+          filters:
+            branches:
+              only: /^release\/.*/
+            tags:
+              only: /^v.*-newfront\.[0-9]+$/
+      - publish-image:
+          context: newfront-global
+          requires:
+            - test
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^v.*-newfront\.[0-9]+$/
