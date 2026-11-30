@@ -156,17 +156,18 @@ func parseReplicaRevisionGuard(guard string) (ReplicaRevisionGuard, error) {
 	switch ReplicaRevisionGuard(guard) {
 	case "":
 		return ReplicaRevisionGuardLegacy, nil
-	case ReplicaRevisionGuardLegacy, ReplicaRevisionGuardStandbySafe:
+	case ReplicaRevisionGuardLegacy, ReplicaRevisionGuardStandbySafe, ReplicaRevisionGuardStandbySafeInline:
 		return ReplicaRevisionGuard(guard), nil
 	default:
-		return "", fmt.Errorf("unknown read replica revision guard %q: use %q or %q",
-			guard, ReplicaRevisionGuardLegacy, ReplicaRevisionGuardStandbySafe)
+		return "", fmt.Errorf("unknown read replica revision guard %q: use %q, %q or %q",
+			guard, ReplicaRevisionGuardLegacy, ReplicaRevisionGuardStandbySafe, ReplicaRevisionGuardStandbySafeInline)
 	}
 }
 
 // ReadReplicaRevisionGuard picks how strict read mode decides that this read
 // replica contains the revision being read: "legacy" (the default, upstream's
-// guard) or "standby-safe" (Newfront's fix). See ReplicaRevisionGuard.
+// guard), "standby-safe" (Newfront's fix) or "standby-safe-inline" (the fix
+// without the check-first read). See ReplicaRevisionGuard.
 func ReadReplicaRevisionGuard(guard string) Option {
 	return func(po *postgresOptions) { po.readReplicaRevisionGuard = ReplicaRevisionGuard(guard) }
 }

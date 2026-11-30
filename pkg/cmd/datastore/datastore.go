@@ -73,7 +73,7 @@ func RegisterDatastoreFlagsWithPrefix(flagSet *pflag.FlagSet, prefix string, opt
 
 	flagSet.StringArrayVar(&opts.ReadReplicaURIs, flagName("datastore-read-replica-conn-uri"), []string{}, "connection string used by remote datastores for read replicas (e.g. \"postgres://postgres:password@localhost:5432/spicedb\"). (Postgres and MySQL drivers only).")
 	flagSet.StringVar(&opts.ReadReplicaCredentialsProviderName, flagName("datastore-read-replica-credentials-provider-name"), defaults.CredentialsProviderName, fmt.Sprintf(`retrieve datastore credentials dynamically using (%s)`, datastore.CredentialsProviderOptions()))
-	flagSet.StringVar(&opts.ReadReplicaRevisionGuard, flagName("datastore-read-replica-revision-guard"), defaults.ReadReplicaRevisionGuard, `how a Postgres read replica proves it has the revision being read: "legacy" (upstream v1.57.1's guard; can serve stale reads from a hot standby) or "standby-safe" (Newfront's fix: correct on hot standbys, but sends reads to the primary while an older write transaction is open there). Newfront fork.`)
+	flagSet.StringVar(&opts.ReadReplicaRevisionGuard, flagName("datastore-read-replica-revision-guard"), defaults.ReadReplicaRevisionGuard, `how a Postgres read replica proves it has the revision being read: "legacy" (upstream v1.57.1's guard; can serve stale reads from a hot standby), "standby-safe" (Newfront's fix: correct on hot standbys; reads at a write's revision also check pg_xact_status first, so an older write transaction left open on the primary doesn't send them there) or "standby-safe-inline" (the fix without that check-first read). Newfront fork.`)
 
 	var legacyConnPool ConnPoolConfig
 	RegisterConnPoolFlagsWithPrefix(flagSet, "datastore-conn", DefaultReadConnPool(), &legacyConnPool)

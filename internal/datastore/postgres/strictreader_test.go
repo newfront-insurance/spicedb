@@ -160,6 +160,9 @@ func TestReplicaRevisionGuardSelectsPredicate(t *testing.T) {
 
 	standbySafe := snapshot.replicaContainsRevisionPredicate(ReplicaRevisionGuardStandbySafe)
 	require.Contains(t, standbySafe, "pg_snapshot_xmin(pg_current_snapshot()) >= '757'::xid8")
+	require.Equal(t, standbySafe, snapshot.replicaContainsRevisionPredicate(ReplicaRevisionGuardStandbySafeInline),
+		"standby-safe-inline uses the same predicate, only inline")
+
 	legacy := snapshot.replicaContainsRevisionPredicate(ReplicaRevisionGuardLegacy)
 	require.Equal(t, legacy, snapshot.replicaContainsRevisionPredicate(""), "the zero value is the default, upstream's guard")
 	require.Equal(t,
@@ -185,6 +188,43 @@ func TestReadReplicaRevisionGuardOption(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, ReplicaRevisionGuardStandbySafe, config.readReplicaRevisionGuard)
 
+	config, err = generateConfig([]Option{ReadReplicaRevisionGuard("standby-safe-inline")})
+	require.NoError(t, err)
+	require.Equal(t, ReplicaRevisionGuardStandbySafeInline, config.readReplicaRevisionGuard)
+
 	_, err = generateConfig([]Option{ReadReplicaRevisionGuard("xmin")})
 	require.ErrorContains(t, err, `unknown read replica revision guard "xmin"`)
+}
+
+// Newfront fork: only "standby-safe" checks the replica first, and only for a
+// revision with its own transaction ID, read through a connection that can
+// send batches.
+func TestCheckFirstOnlyWithStandbySafe(t *testing.T) {
+	withTxID := postgresRevision{
+		snapshot:     pgSnapshot{xmin: 755, xmax: 757, xipList: []uint64{755}},
+		optionalTxID: xid8{Uint64: 756, Valid: true},
+	}
+	withoutTxID := postgresRevision{snapshot: withTxID.snapshot}
+	batcher := &pgx.Conn{}
+
+	for _, tc := range []struct {
+		name     string
+		reader   strictReaderQueryFuncs
+		expected bool
+	}{
+		{"standby-safe", strictReaderQueryFuncs{batcher: batcher, revision: withTxID, guard: ReplicaRevisionGuardStandbySafe}, true},
+		{"standby-safe, revision without a transaction ID", strictReaderQueryFuncs{batcher: batcher, revision: withoutTxID, guard: ReplicaRevisionGuardStandbySafe}, false},
+		{"standby-safe, no batcher", strictReaderQueryFuncs{revision: withTxID, guard: ReplicaRevisionGuardStandbySafe}, false},
+		{"standby-safe-inline", strictReaderQueryFuncs{batcher: batcher, revision: withTxID, guard: ReplicaRevisionGuardStandbySafeInline}, false},
+		{"legacy", strictReaderQueryFuncs{batcher: batcher, revision: withTxID, guard: ReplicaRevisionGuardLegacy}, false},
+		{"zero value", strictReaderQueryFuncs{batcher: batcher, revision: withTxID}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			txID, ok := tc.reader.checkFirstTxID()
+			require.Equal(t, tc.expected, ok)
+			if ok {
+				require.Equal(t, uint64(756), txID)
+			}
+		})
+	}
 }
