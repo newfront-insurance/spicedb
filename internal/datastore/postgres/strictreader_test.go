@@ -160,9 +160,8 @@ func TestReplicaRevisionGuardSelectsPredicate(t *testing.T) {
 
 	standbySafe := snapshot.replicaContainsRevisionPredicate(ReplicaRevisionGuardStandbySafe)
 	require.Contains(t, standbySafe, "pg_snapshot_xmin(pg_current_snapshot()) >= '757'::xid8")
-	require.Equal(t, standbySafe, snapshot.replicaContainsRevisionPredicate(""), "the zero value is the default guard")
-
 	legacy := snapshot.replicaContainsRevisionPredicate(ReplicaRevisionGuardLegacy)
+	require.Equal(t, legacy, snapshot.replicaContainsRevisionPredicate(""), "the zero value is the default, upstream's guard")
 	require.Equal(t,
 		"pg_snapshot_xmax(pg_current_snapshot()) >= '757'::xid8 AND NOT EXISTS ("+
 			"SELECT 1 FROM pg_snapshot_xip(pg_current_snapshot()) AS replica_xip "+
@@ -176,15 +175,15 @@ func TestReplicaRevisionGuardSelectsPredicate(t *testing.T) {
 func TestReadReplicaRevisionGuardOption(t *testing.T) {
 	config, err := generateConfig(nil)
 	require.NoError(t, err)
-	require.Equal(t, ReplicaRevisionGuardStandbySafe, config.readReplicaRevisionGuard)
+	require.Equal(t, ReplicaRevisionGuardLegacy, config.readReplicaRevisionGuard)
 
 	config, err = generateConfig([]Option{ReadReplicaRevisionGuard("")})
 	require.NoError(t, err)
-	require.Equal(t, ReplicaRevisionGuardStandbySafe, config.readReplicaRevisionGuard)
-
-	config, err = generateConfig([]Option{ReadReplicaRevisionGuard("legacy")})
-	require.NoError(t, err)
 	require.Equal(t, ReplicaRevisionGuardLegacy, config.readReplicaRevisionGuard)
+
+	config, err = generateConfig([]Option{ReadReplicaRevisionGuard("standby-safe")})
+	require.NoError(t, err)
+	require.Equal(t, ReplicaRevisionGuardStandbySafe, config.readReplicaRevisionGuard)
 
 	_, err = generateConfig([]Option{ReadReplicaRevisionGuard("xmin")})
 	require.ErrorContains(t, err, `unknown read replica revision guard "xmin"`)

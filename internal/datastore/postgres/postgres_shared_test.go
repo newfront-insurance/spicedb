@@ -397,7 +397,7 @@ func createReplicaDatastoreTest(b testdatastore.RunningEngineForTest, tf multiDa
 			ds, err := newPostgresDatastore(ctx, uri, primaryInstanceID, options...)
 			require.NoError(t, err)
 
-			ds2, err := newPostgresDatastore(ctx, uri, 42, append(options, ReadStrictMode(true))...)
+			ds2, err := newPostgresDatastore(ctx, uri, 42, append(options, ReadStrictMode(true), ReadReplicaRevisionGuard(string(ReplicaRevisionGuardStandbySafe)))...)
 			require.NoError(t, err)
 			replicaDS = ds2
 

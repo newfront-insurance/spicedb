@@ -227,7 +227,7 @@ func DefaultDatastoreConfig() *Config {
 		ReadReplicaConnPool:              *DefaultReadConnPool(),
 		OldReadReplicaConnPool:           *DefaultReadConnPool(),
 		ReadReplicaURIs:                  []string{},
-		ReadReplicaRevisionGuard:         "standby-safe",
+		ReadReplicaRevisionGuard:         "legacy",
 		ReadOnly:                         false,
 		MaxRetries:                       10,
 		OverlapKey:                       "key",

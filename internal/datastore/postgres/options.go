@@ -107,7 +107,7 @@ func generateConfig(options []Option) (postgresOptions, error) {
 		followerReadDelay:              defaultFollowerReadDelay,
 		revisionHeartbeatEnabled:       defaultRevisionHeartbeat,
 		relaxedIsolationLevel:          defaultRelaxedIsolationLevel,
-		readReplicaRevisionGuard:       ReplicaRevisionGuardStandbySafe,
+		readReplicaRevisionGuard:       ReplicaRevisionGuardLegacy,
 	}
 
 	for _, option := range options {
@@ -151,22 +151,22 @@ func ReadStrictMode(readStrictMode bool) Option {
 }
 
 // parseReplicaRevisionGuard validates a --datastore-read-replica-revision-guard
-// value. Empty means the default.
+// value. Empty means the default, "legacy".
 func parseReplicaRevisionGuard(guard string) (ReplicaRevisionGuard, error) {
 	switch ReplicaRevisionGuard(guard) {
 	case "":
-		return ReplicaRevisionGuardStandbySafe, nil
-	case ReplicaRevisionGuardStandbySafe, ReplicaRevisionGuardLegacy:
+		return ReplicaRevisionGuardLegacy, nil
+	case ReplicaRevisionGuardLegacy, ReplicaRevisionGuardStandbySafe:
 		return ReplicaRevisionGuard(guard), nil
 	default:
 		return "", fmt.Errorf("unknown read replica revision guard %q: use %q or %q",
-			guard, ReplicaRevisionGuardStandbySafe, ReplicaRevisionGuardLegacy)
+			guard, ReplicaRevisionGuardLegacy, ReplicaRevisionGuardStandbySafe)
 	}
 }
 
 // ReadReplicaRevisionGuard picks how strict read mode decides that this read
-// replica contains the revision being read: "standby-safe" (the default) or
-// "legacy". See ReplicaRevisionGuard.
+// replica contains the revision being read: "legacy" (the default, upstream's
+// guard) or "standby-safe" (Newfront's fix). See ReplicaRevisionGuard.
 func ReadReplicaRevisionGuard(guard string) Option {
 	return func(po *postgresOptions) { po.readReplicaRevisionGuard = ReplicaRevisionGuard(guard) }
 }

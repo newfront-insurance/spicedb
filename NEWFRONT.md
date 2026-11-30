@@ -8,8 +8,7 @@ released yet. Once upstream releases them, we go back to the upstream image.
 
 | Patch | Upstream | Why |
 | --- | --- | --- |
-| Strict read guard checks the replica's snapshot xmin | [#3539](https://github.com/authzed/spicedb/issues/3539), [#3540](https://github.com/authzed/spicedb/pull/3540) | EU reads from the Aurora replica missed writes they had a ZedToken for |
-| `--datastore-read-replica-revision-guard` picks the guard | Newfront only | Lets us go back to upstream's guard with a config change, without a new image |
+| Strict read guard checks the replica's snapshot xmin, behind `--datastore-read-replica-revision-guard=standby-safe` | [#3539](https://github.com/authzed/spicedb/issues/3539), [#3540](https://github.com/authzed/spicedb/pull/3540) (the flag is Newfront only) | EU reads from the Aurora replica missed writes they had a ZedToken for |
 
 Every change on a `release/*` branch beyond its upstream tag is either a patch listed here or Newfront build
 tooling (`.circleci/`, `newfront/`, this file).
@@ -20,15 +19,16 @@ tooling (`.circleci/`, `newfront/`, this file).
 `SPICEDB_DATASTORE_READ_REPLICA_REVISION_GUARD`) decides how a Postgres read replica proves it has the revision
 being read:
 
-- `standby-safe` (default): the fix above. It is correct on a hot standby, such as our Aurora replicas. While a
-  write transaction stays open on the primary, reads at revisions newer than it go to the primary instead of the
-  replica, which adds a cross-region round trip in EU.
-- `legacy`: upstream v1.57.1's guard. It never sends those reads to the primary, but on a hot standby it can serve a
-  read that is missing a write the request's revision includes.
+- `legacy` (default): upstream v1.57.1's guard, so without the flag this build reads exactly like upstream. On a
+  hot standby, such as our Aurora replicas, it can serve a read that is missing a write the request's revision
+  includes.
+- `standby-safe`: the fix above. It is correct on a hot standby. While a write transaction stays open on the
+  primary, reads at revisions newer than it go to the primary instead of the replica, which adds a cross-region
+  round trip in EU.
 
-Each SpiceDB pod logs the guard it uses at startup (`"revision_guard":"standby-safe"`). An unknown value stops
-SpiceDB from starting. Only switch to `legacy` if the extra reads to the primary cost more than the stale reads; it
-brings back the bug this fork exists to fix.
+Turn the fix on per environment by setting the variable to `standby-safe`, stage EU first. Each SpiceDB pod logs the
+guard it uses at startup (`"revision_guard":"standby-safe"`). An unknown value stops SpiceDB from starting. Unsetting
+the variable goes back to upstream's guard without a new image.
 
 ## Branches and versions
 

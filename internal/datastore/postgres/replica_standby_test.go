@@ -80,8 +80,8 @@ func TestStrictReadGuardDetectsOutOfOrderCommitOnStandby(t *testing.T) {
 	require.ErrorAs(t, err, &common.RevisionUnavailableError{},
 		"the guard must raise while the replica has not applied the write; got rows %v", found)
 
-	// Newfront fork: --datastore-read-replica-revision-guard=legacy restores
-	// upstream v1.57.1's guard, which passes here and misses the write.
+	// Newfront fork: with the default --datastore-read-replica-revision-guard
+	// (legacy, upstream v1.57.1's guard) the same read passes and misses the write.
 	found, err = runStrictGuardedSelectWithGuard(ctx, replica, rev, innerSelect, ReplicaRevisionGuardLegacy)
 	require.NoError(t, err)
 	require.Empty(t, found, "the legacy guard serves the read without the write")

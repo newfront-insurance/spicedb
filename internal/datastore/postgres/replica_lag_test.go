@@ -173,7 +173,7 @@ func TestStrictReadGuardDetectsVisibleDataGapOnReplica(t *testing.T) {
 // runStrictGuardedSelect runs innerSelect through the production strictReaderQueryFuncs
 // against conn, returning the collected first-column strings and any (rewritten) error.
 func runStrictGuardedSelect(ctx context.Context, conn *pgx.Conn, rev postgresRevision, innerSelect string) ([]string, error) {
-	srqf := strictReaderQueryFuncs{wrapped: pgxcommon.QuerierFuncsFor(conn), revision: rev}
+	srqf := strictReaderQueryFuncs{wrapped: pgxcommon.QuerierFuncsFor(conn), revision: rev, guard: ReplicaRevisionGuardStandbySafe}
 	var found []string
 	err := srqf.QueryFunc(ctx, func(ctx context.Context, rows pgx.Rows) error {
 		for rows.Next() {
@@ -350,6 +350,7 @@ func TestReplicaLagStrictReadFallsBackForNamespace(t *testing.T) {
 	// Read replica datastore, with strict read mode as production requires.
 	replicaDS, err := newPostgresDatastore(ctx, cluster.replicaURI, 0,
 		ReadStrictMode(true),
+		ReadReplicaRevisionGuard(string(ReplicaRevisionGuardStandbySafe)),
 		RevisionQuantization(0),
 		WatchBufferLength(50),
 		WithRevisionHeartbeat(false),
@@ -459,6 +460,7 @@ func TestReplicaServesCaughtUpRevisionWithoutFallback(t *testing.T) {
 
 	replicaDS, err := newPostgresDatastore(ctx, cluster.replicaURI, 0,
 		ReadStrictMode(true),
+		ReadReplicaRevisionGuard(string(ReplicaRevisionGuardStandbySafe)),
 		RevisionQuantization(0),
 		WatchBufferLength(50),
 		WithRevisionHeartbeat(false),

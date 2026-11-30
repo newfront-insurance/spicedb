@@ -28,16 +28,17 @@ type strictReaderQueryFuncs struct {
 type ReplicaRevisionGuard string
 
 const (
+	// ReplicaRevisionGuardLegacy is upstream v1.57.1's guard, which trusts the
+	// replica's in-progress list. A hot standby always exports an empty one, so
+	// this guard can serve reads that miss a write the revision includes. This is
+	// the default, and what the zero value means.
+	ReplicaRevisionGuardLegacy ReplicaRevisionGuard = "legacy"
+
 	// ReplicaRevisionGuardStandbySafe trusts the replica's in-progress list only
 	// when the replica exports one, and otherwise its xmin, so it is also correct
 	// on a hot standby. It can send reads to the primary while an older
-	// transaction stays open there. This is the default.
+	// transaction stays open there. Newfront's fix, opt-in.
 	ReplicaRevisionGuardStandbySafe ReplicaRevisionGuard = "standby-safe"
-
-	// ReplicaRevisionGuardLegacy is upstream v1.57.1's guard, which trusts the
-	// replica's in-progress list. A hot standby always exports an empty one, so
-	// this guard can serve reads that miss a write the revision includes.
-	ReplicaRevisionGuardLegacy ReplicaRevisionGuard = "legacy"
 )
 
 func (srqf strictReaderQueryFuncs) ExecFunc(ctx context.Context, tagFunc func(ctx context.Context, tag pgconn.CommandTag, err error) error, sql string, args ...any) error {
@@ -163,10 +164,11 @@ func (s pgSnapshot) replicaRevisionGuardExpression(guard ReplicaRevisionGuard) s
 // computed from the hidden list and stays accurate, so standbys rely on the
 // first condition alone.
 //
-// ReplicaRevisionGuardLegacy keeps upstream v1.57.1's predicate instead; see
-// legacyReplicaContainsRevisionPredicate.
+// Only ReplicaRevisionGuardStandbySafe uses it; any other guard, including the
+// zero value, keeps upstream v1.57.1's predicate (see
+// legacyReplicaContainsRevisionPredicate).
 func (s pgSnapshot) replicaContainsRevisionPredicate(guard ReplicaRevisionGuard) string {
-	if guard == ReplicaRevisionGuardLegacy {
+	if guard != ReplicaRevisionGuardStandbySafe {
 		return s.legacyReplicaContainsRevisionPredicate()
 	}
 
