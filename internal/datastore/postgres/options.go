@@ -34,6 +34,7 @@ type postgresOptions struct {
 	includeQueryParametersInTraces bool
 	revisionHeartbeatEnabled       bool
 	relaxedIsolationLevel          bool
+	readReplicaRevisionGuard       ReplicaRevisionGuard
 
 	migrationPhase    string
 	allowedMigrations []string
@@ -106,6 +107,7 @@ func generateConfig(options []Option) (postgresOptions, error) {
 		followerReadDelay:              defaultFollowerReadDelay,
 		revisionHeartbeatEnabled:       defaultRevisionHeartbeat,
 		relaxedIsolationLevel:          defaultRelaxedIsolationLevel,
+		readReplicaRevisionGuard:       ReplicaRevisionGuardStandbySafe,
 	}
 
 	for _, option := range options {
@@ -120,6 +122,12 @@ func generateConfig(options []Option) (postgresOptions, error) {
 			computed.gcWindow,
 		)
 	}
+
+	guard, err := parseReplicaRevisionGuard(string(computed.readReplicaRevisionGuard))
+	if err != nil {
+		return computed, err
+	}
+	computed.readReplicaRevisionGuard = guard
 
 	if _, ok := migrationPhases[computed.migrationPhase]; !ok {
 		return computed, fmt.Errorf("unknown migration phase: %s", computed.migrationPhase)
@@ -140,6 +148,27 @@ func generateConfig(options []Option) (postgresOptions, error) {
 // Strict mode is disabled by default, as the default behavior is to read from the primary.
 func ReadStrictMode(readStrictMode bool) Option {
 	return func(po *postgresOptions) { po.readStrictMode = readStrictMode }
+}
+
+// parseReplicaRevisionGuard validates a --datastore-read-replica-revision-guard
+// value. Empty means the default.
+func parseReplicaRevisionGuard(guard string) (ReplicaRevisionGuard, error) {
+	switch ReplicaRevisionGuard(guard) {
+	case "":
+		return ReplicaRevisionGuardStandbySafe, nil
+	case ReplicaRevisionGuardStandbySafe, ReplicaRevisionGuardLegacy:
+		return ReplicaRevisionGuard(guard), nil
+	default:
+		return "", fmt.Errorf("unknown read replica revision guard %q: use %q or %q",
+			guard, ReplicaRevisionGuardStandbySafe, ReplicaRevisionGuardLegacy)
+	}
+}
+
+// ReadReplicaRevisionGuard picks how strict read mode decides that this read
+// replica contains the revision being read: "standby-safe" (the default) or
+// "legacy". See ReplicaRevisionGuard.
+func ReadReplicaRevisionGuard(guard string) Option {
+	return func(po *postgresOptions) { po.readReplicaRevisionGuard = ReplicaRevisionGuard(guard) }
 }
 
 // ReadConnHealthCheckInterval is the frequency at which both idle and max

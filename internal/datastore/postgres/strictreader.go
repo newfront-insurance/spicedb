@@ -20,7 +20,25 @@ import (
 type strictReaderQueryFuncs struct {
 	wrapped  pgxcommon.DBFuncQuerier
 	revision postgresRevision
+	guard    ReplicaRevisionGuard
 }
+
+// ReplicaRevisionGuard picks how strict read mode decides that a read replica
+// contains the revision being read. Newfront fork: see NEWFRONT.md.
+type ReplicaRevisionGuard string
+
+const (
+	// ReplicaRevisionGuardStandbySafe trusts the replica's in-progress list only
+	// when the replica exports one, and otherwise its xmin, so it is also correct
+	// on a hot standby. It can send reads to the primary while an older
+	// transaction stays open there. This is the default.
+	ReplicaRevisionGuardStandbySafe ReplicaRevisionGuard = "standby-safe"
+
+	// ReplicaRevisionGuardLegacy is upstream v1.57.1's guard, which trusts the
+	// replica's in-progress list. A hot standby always exports an empty one, so
+	// this guard can serve reads that miss a write the revision includes.
+	ReplicaRevisionGuardLegacy ReplicaRevisionGuard = "legacy"
+)
 
 func (srqf strictReaderQueryFuncs) ExecFunc(ctx context.Context, tagFunc func(ctx context.Context, tag pgconn.CommandTag, err error) error, sql string, args ...any) error {
 	// NOTE: it is *required* for the pgx.QueryExecModeSimpleProtocol to be added as pgx will otherwise wrap
@@ -80,8 +98,8 @@ func (srqf strictReaderQueryFuncs) addAssertToSelectSQL(sql string) string {
 		END
 		$$;
 	`, sql,
-		srqf.revision.snapshot.replicaRevisionGuardExpression(),
-		srqf.revision.snapshot.replicaContainsRevisionPredicate())
+		srqf.revision.snapshot.replicaRevisionGuardExpression(srqf.guard),
+		srqf.revision.snapshot.replicaContainsRevisionPredicate(srqf.guard))
 	return wrapped
 }
 
@@ -114,12 +132,12 @@ func (srqf strictReaderQueryFuncs) addAssertToSelectSQL(sql string) string {
 // and let the read still use parallel plans. Only the CASE's untaken branch
 // raises, and a stable function keeps the planner from folding it into a
 // plan-time error.
-func (s pgSnapshot) replicaRevisionGuardExpression() string {
+func (s pgSnapshot) replicaRevisionGuardExpression(guard ReplicaRevisionGuard) string {
 	return fmt.Sprintf(
 		`CASE WHEN %s THEN true ELSE (`+
 			`'replica missing revision (replica snapshot ' || pg_current_snapshot()::text || `+
 			`' does not contain revision %s)')::boolean END`,
-		s.replicaContainsRevisionPredicate(), s.String(),
+		s.replicaContainsRevisionPredicate(guard), s.String(),
 	)
 }
 
@@ -144,7 +162,14 @@ func (s pgSnapshot) replicaRevisionGuardExpression() string {
 // progress, so an empty list means the list is hidden. The standby's xmin is
 // computed from the hidden list and stays accurate, so standbys rely on the
 // first condition alone.
-func (s pgSnapshot) replicaContainsRevisionPredicate() string {
+//
+// ReplicaRevisionGuardLegacy keeps upstream v1.57.1's predicate instead; see
+// legacyReplicaContainsRevisionPredicate.
+func (s pgSnapshot) replicaContainsRevisionPredicate(guard ReplicaRevisionGuard) string {
+	if guard == ReplicaRevisionGuardLegacy {
+		return s.legacyReplicaContainsRevisionPredicate()
+	}
+
 	revisionXip := make([]string, 0, len(s.xipList))
 	for _, xip := range s.xipList {
 		revisionXip = append(revisionXip, fmt.Sprintf("'%d'::xid8", xip))
@@ -158,6 +183,27 @@ func (s pgSnapshot) replicaContainsRevisionPredicate() string {
 			`SELECT 1 FROM pg_snapshot_xip(pg_current_snapshot()) AS replica_xip `+
 			`WHERE replica_xip < '%d'::xid8 AND replica_xip <> ALL (ARRAY[%s]::xid8[]))))`,
 		s.committedFrontier(), s.xmax, s.xmax, strings.Join(revisionXip, ", "),
+	)
+}
+
+// legacyReplicaContainsRevisionPredicate is upstream v1.57.1's predicate: the
+// replica's frontier has reached the revision's xmax, and the replica's
+// in-progress list holds no transaction below that the revision treats as
+// committed. On a hot standby the in-progress list is always empty, so this
+// reduces to the frontier check and can approve a replica that is still
+// applying a write the revision includes.
+func (s pgSnapshot) legacyReplicaContainsRevisionPredicate() string {
+	revisionXip := make([]string, 0, len(s.xipList))
+	for _, xip := range s.xipList {
+		revisionXip = append(revisionXip, fmt.Sprintf("'%d'::xid8", xip))
+	}
+
+	return fmt.Sprintf(
+		`pg_snapshot_xmax(pg_current_snapshot()) >= '%d'::xid8 `+
+			`AND NOT EXISTS (`+
+			`SELECT 1 FROM pg_snapshot_xip(pg_current_snapshot()) AS replica_xip `+
+			`WHERE replica_xip < '%d'::xid8 AND replica_xip <> ALL (ARRAY[%s]::xid8[]))`,
+		s.xmax, s.xmax, strings.Join(revisionXip, ", "),
 	)
 }
 

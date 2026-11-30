@@ -332,6 +332,7 @@ func newPostgresDatastore(
 		credentialsProvider:          credentialsProvider,
 		isPrimary:                    isPrimary,
 		inStrictReadMode:             config.readStrictMode,
+		readReplicaRevisionGuard:     config.readReplicaRevisionGuard,
 		filterMaximumIDCount:         config.filterMaximumIDCount,
 		schema:                       *schema.Schema(config.columnOptimizationOption, false),
 		quantizationPeriodNanos:      quantizationPeriodNanos,
@@ -340,6 +341,10 @@ func newPostgresDatastore(
 
 	if isPrimary && config.readStrictMode {
 		return nil, spiceerrors.MustBugf("strict read mode is not supported on primary instances")
+	}
+
+	if config.readStrictMode {
+		log.Info().Str("revision_guard", string(config.readReplicaRevisionGuard)).Msg("read replica strict read guard")
 	}
 
 	if isPrimary {
@@ -394,6 +399,7 @@ type pgDatastore struct {
 	watchEnabled                   bool
 	isPrimary                      bool
 	inStrictReadMode               bool
+	readReplicaRevisionGuard       ReplicaRevisionGuard
 	schema                         common.SchemaInformation
 	includeQueryParametersInTraces bool
 
@@ -426,7 +432,7 @@ func (pgd *pgDatastore) SnapshotReader(revRaw datastore.Revision) datastore.Read
 
 	queryFuncs := pgxcommon.QuerierFuncsFor(pgd.readPool)
 	if pgd.inStrictReadMode {
-		queryFuncs = strictReaderQueryFuncs{wrapped: queryFuncs, revision: rev}
+		queryFuncs = strictReaderQueryFuncs{wrapped: queryFuncs, revision: rev, guard: pgd.readReplicaRevisionGuard}
 	}
 
 	executor := common.QueryRelationshipsExecutor{

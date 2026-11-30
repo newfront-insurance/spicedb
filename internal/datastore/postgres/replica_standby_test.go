@@ -4,6 +4,7 @@
 package postgres
 
 import (
+	"context"
 	"fmt"
 	"testing"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/authzed/spicedb/internal/datastore/common"
+	pgxcommon "github.com/authzed/spicedb/internal/datastore/postgres/common"
 )
 
 // TestStrictReadGuardDetectsOutOfOrderCommitOnStandby covers a write whose
@@ -78,10 +80,34 @@ func TestStrictReadGuardDetectsOutOfOrderCommitOnStandby(t *testing.T) {
 	require.ErrorAs(t, err, &common.RevisionUnavailableError{},
 		"the guard must raise while the replica has not applied the write; got rows %v", found)
 
+	// Newfront fork: --datastore-read-replica-revision-guard=legacy restores
+	// upstream v1.57.1's guard, which passes here and misses the write.
+	found, err = runStrictGuardedSelectWithGuard(ctx, replica, rev, innerSelect, ReplicaRevisionGuardLegacy)
+	require.NoError(t, err)
+	require.Empty(t, found, "the legacy guard serves the read without the write")
+
 	cluster.resumeReplica(ctx, t)
 	cluster.waitForReplicaCaughtUp(ctx, t)
 
 	found, err = runStrictGuardedSelect(ctx, replica, rev, innerSelect)
 	require.NoError(t, err, "after catch-up the guard must pass")
 	require.Equal(t, []string{"auth/platform"}, found)
+}
+
+// runStrictGuardedSelectWithGuard is runStrictGuardedSelect with a given
+// --datastore-read-replica-revision-guard.
+func runStrictGuardedSelectWithGuard(ctx context.Context, conn *pgx.Conn, rev postgresRevision, innerSelect string, guard ReplicaRevisionGuard) ([]string, error) {
+	srqf := strictReaderQueryFuncs{wrapped: pgxcommon.QuerierFuncsFor(conn), revision: rev, guard: guard}
+	var found []string
+	err := srqf.QueryFunc(ctx, func(ctx context.Context, rows pgx.Rows) error {
+		for rows.Next() {
+			var name string
+			if err := rows.Scan(&name); err != nil {
+				return err
+			}
+			found = append(found, name)
+		}
+		return rows.Err()
+	}, innerSelect)
+	return found, err
 }

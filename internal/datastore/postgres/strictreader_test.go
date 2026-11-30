@@ -153,3 +153,39 @@ func TestCommittedFrontier(t *testing.T) {
 	require.NoError(t, s.ScanText(pgtype.Text{String: "736:736:", Valid: true}))
 	require.Equal(t, uint64(737), s.markComplete(736).committedFrontier())
 }
+
+// Newfront fork: --datastore-read-replica-revision-guard picks the predicate.
+func TestReplicaRevisionGuardSelectsPredicate(t *testing.T) {
+	snapshot := pgSnapshot{xmin: 755, xmax: 757, xipList: []uint64{755}}
+
+	standbySafe := snapshot.replicaContainsRevisionPredicate(ReplicaRevisionGuardStandbySafe)
+	require.Contains(t, standbySafe, "pg_snapshot_xmin(pg_current_snapshot()) >= '757'::xid8")
+	require.Equal(t, standbySafe, snapshot.replicaContainsRevisionPredicate(""), "the zero value is the default guard")
+
+	legacy := snapshot.replicaContainsRevisionPredicate(ReplicaRevisionGuardLegacy)
+	require.Equal(t,
+		"pg_snapshot_xmax(pg_current_snapshot()) >= '757'::xid8 AND NOT EXISTS ("+
+			"SELECT 1 FROM pg_snapshot_xip(pg_current_snapshot()) AS replica_xip "+
+			"WHERE replica_xip < '757'::xid8 AND replica_xip <> ALL (ARRAY['755'::xid8]::xid8[]))",
+		legacy, "legacy is upstream v1.57.1's predicate")
+
+	reader := strictReaderQueryFuncs{revision: postgresRevision{snapshot: snapshot}, guard: ReplicaRevisionGuardLegacy}
+	require.NotContains(t, reader.addAssertToSelectSQL("SELECT 1"), "pg_snapshot_xmin")
+}
+
+func TestReadReplicaRevisionGuardOption(t *testing.T) {
+	config, err := generateConfig(nil)
+	require.NoError(t, err)
+	require.Equal(t, ReplicaRevisionGuardStandbySafe, config.readReplicaRevisionGuard)
+
+	config, err = generateConfig([]Option{ReadReplicaRevisionGuard("")})
+	require.NoError(t, err)
+	require.Equal(t, ReplicaRevisionGuardStandbySafe, config.readReplicaRevisionGuard)
+
+	config, err = generateConfig([]Option{ReadReplicaRevisionGuard("legacy")})
+	require.NoError(t, err)
+	require.Equal(t, ReplicaRevisionGuardLegacy, config.readReplicaRevisionGuard)
+
+	_, err = generateConfig([]Option{ReadReplicaRevisionGuard("xmin")})
+	require.ErrorContains(t, err, `unknown read replica revision guard "xmin"`)
+}

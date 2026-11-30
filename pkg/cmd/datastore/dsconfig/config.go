@@ -99,6 +99,9 @@ type Config struct {
 	OldReadReplicaConnPool             ConnPoolConfig `debugmap:"hidden"`
 	ReadReplicaURIs                    []string       `debugmap:"sensitive"`
 	ReadReplicaCredentialsProviderName string         `debugmap:"visible"`
+	// ReadReplicaRevisionGuard picks how a Postgres read replica's strict read
+	// guard decides it has the revision being read. Newfront fork: see NEWFRONT.md.
+	ReadReplicaRevisionGuard string `debugmap:"visible"`
 
 	// Bootstrap
 	BootstrapFiles        []string             `debugmap:"visible-format"`
@@ -224,6 +227,7 @@ func DefaultDatastoreConfig() *Config {
 		ReadReplicaConnPool:              *DefaultReadConnPool(),
 		OldReadReplicaConnPool:           *DefaultReadConnPool(),
 		ReadReplicaURIs:                  []string{},
+		ReadReplicaRevisionGuard:         "standby-safe",
 		ReadOnly:                         false,
 		MaxRetries:                       10,
 		OverlapKey:                       "key",

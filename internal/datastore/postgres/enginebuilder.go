@@ -29,6 +29,12 @@ func newMigrationDriverFromConfig(ctx context.Context, cfg *migration.Config) (*
 }
 
 func newDatastoreFromConfig(ctx context.Context, opts datastorecfg.Config) (datastore.Datastore, error) {
+	// Checked here, before any connection exists, so the error is not redacted
+	// as possibly containing a connection string.
+	if _, err := parseReplicaRevisionGuard(opts.ReadReplicaRevisionGuard); err != nil {
+		return nil, fmt.Errorf("--datastore-read-replica-revision-guard: %w", err)
+	}
+
 	primary, err := newPrimaryDatastoreFromConfig(ctx, opts)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create primary datastore: %w", err)
@@ -87,6 +93,7 @@ func newReplicaDatastoreFromConfig(ctx context.Context, replicaIndex uint32, rep
 		ReadConnHealthCheckInterval(opts.ReadReplicaConnPool.HealthCheckInterval),
 		ReadConnPingTimeout(opts.ReadReplicaConnPool.PingTimeout),
 		ReadStrictMode( /* strict read mode is required for Postgres read replicas */ true),
+		ReadReplicaRevisionGuard(opts.ReadReplicaRevisionGuard),
 	}
 
 	commonOptions, err := commonDatastoreOptionsFromConfig(opts)

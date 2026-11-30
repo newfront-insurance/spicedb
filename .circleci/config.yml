@@ -44,7 +44,7 @@ jobs:
           command: go vet -tags datastore,postgres ./internal/datastore/postgres/
       - run:
           name: Unit tests
-          command: go test ./internal/datastore/postgres/ ./internal/datastore/proxy/ -count=1
+          command: go test ./internal/datastore/postgres/ ./internal/datastore/proxy/ ./pkg/cmd/datastore/... -count=1
       - run:
           name: Read replica tests (Postgres 14 and 18)
           no_output_timeout: 30m

@@ -95,6 +95,7 @@ var (
 	WithReadOnly                             = dsconfig.WithReadOnly
 	WithReadReplicaConnPool                  = dsconfig.WithReadReplicaConnPool
 	WithReadReplicaCredentialsProviderName   = dsconfig.WithReadReplicaCredentialsProviderName
+	WithReadReplicaRevisionGuard             = dsconfig.WithReadReplicaRevisionGuard
 	WithReadReplicaURIs                      = dsconfig.WithReadReplicaURIs
 	WithRelationshipIntegrityCurrentKey      = dsconfig.WithRelationshipIntegrityCurrentKey
 	WithRelationshipIntegrityEnabled         = dsconfig.WithRelationshipIntegrityEnabled

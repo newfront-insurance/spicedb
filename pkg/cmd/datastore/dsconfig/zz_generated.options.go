@@ -51,6 +51,7 @@ func (c *Config) ToOption() ConfigOption {
 		to.OldReadReplicaConnPool = c.OldReadReplicaConnPool
 		to.ReadReplicaURIs = c.ReadReplicaURIs
 		to.ReadReplicaCredentialsProviderName = c.ReadReplicaCredentialsProviderName
+		to.ReadReplicaRevisionGuard = c.ReadReplicaRevisionGuard
 		to.BootstrapFiles = c.BootstrapFiles
 		to.BootstrapFileContents = c.BootstrapFileContents
 		to.BootstrapOverwrite = c.BootstrapOverwrite
@@ -163,6 +164,11 @@ func (c *Config) DebugMap() map[string]any {
 		debugMap["ReadReplicaCredentialsProviderName"] = "(empty)"
 	} else {
 		debugMap["ReadReplicaCredentialsProviderName"] = c.ReadReplicaCredentialsProviderName
+	}
+	if c.ReadReplicaRevisionGuard == "" {
+		debugMap["ReadReplicaRevisionGuard"] = "(empty)"
+	} else {
+		debugMap["ReadReplicaRevisionGuard"] = c.ReadReplicaRevisionGuard
 	}
 	if c.BootstrapFiles == nil {
 		debugMap["BootstrapFiles"] = "nil"
@@ -493,6 +499,13 @@ func SetReadReplicaURIs(readReplicaURIs []string) ConfigOption {
 func WithReadReplicaCredentialsProviderName(readReplicaCredentialsProviderName string) ConfigOption {
 	return func(c *Config) {
 		c.ReadReplicaCredentialsProviderName = readReplicaCredentialsProviderName
+	}
+}
+
+// WithReadReplicaRevisionGuard returns an option that can set ReadReplicaRevisionGuard on a Config
+func WithReadReplicaRevisionGuard(readReplicaRevisionGuard string) ConfigOption {
+	return func(c *Config) {
+		c.ReadReplicaRevisionGuard = readReplicaRevisionGuard
 	}
 }
 
